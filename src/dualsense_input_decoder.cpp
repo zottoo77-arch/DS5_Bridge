@@ -1,7 +1,10 @@
 #include "dualsense_input_decoder.h"
 
+#include "bt.h"
 #include "dualsense_battery_status.h"
 
+#include <cctype>
+#include <cstdint>
 #include <cstring>
 
 namespace {
@@ -15,6 +18,46 @@ constexpr uint8_t kDpadDown = 4;
 constexpr uint8_t kDpadDownLeft = 5;
 constexpr uint8_t kDpadLeft = 6;
 constexpr uint8_t kDpadUpLeft = 7;
+
+// Besavior DIY kit (BDM-020) per-controller trigger calibration
+// Only applied to "Genshin" (D0:BC:C1:E7:1A:FC); other controllers pass through untouched.
+constexpr char kTargetControllerAddress[] = "D0:BC:C1:E7:1A:FC";
+constexpr uint8_t kTargetL2Max = 222; // ~87% of 255
+constexpr uint8_t kTargetR2Max = 145; // ~57% of 255
+
+bool mac_equals_ignore_case(char const *a, char const *b) {
+    if (a == nullptr || b == nullptr) {
+        return false;
+    }
+    while (*a != '\0' && *b != '\0') {
+        if (std::toupper(static_cast<unsigned char>(*a))
+            != std::toupper(static_cast<unsigned char>(*b))) {
+            return false;
+        }
+        ++a;
+        ++b;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+bool is_besavior_target_controller() {
+    BtDeviceIdentitySnapshot identity{};
+    if (!bt_get_device_identity(&identity)) {
+        return false;
+    }
+    if (!identity.controller_connected || !identity.address_known) {
+        return false;
+    }
+    return mac_equals_ignore_case(identity.address, kTargetControllerAddress);
+}
+
+uint8_t scale_trigger(uint8_t raw, uint8_t max_raw) {
+    if (max_raw == 0 || raw >= max_raw) {
+        return 255;
+    }
+    const uint32_t scaled = (static_cast<uint32_t>(raw) * 255U + (max_raw / 2U)) / max_raw;
+    return scaled > 255U ? 255 : static_cast<uint8_t>(scaled);
+}
 
 bool dpad_has_up(uint8_t direction) {
     return direction == kDpadUp || direction == kDpadUpRight || direction == kDpadUpLeft;
@@ -80,6 +123,12 @@ bool dualsense_decode_usb_input_report(
     next.left_trigger = report[4];
     next.right_trigger = report[5];
 
+    const bool apply_besavior_scale = is_besavior_target_controller();
+    if (apply_besavior_scale) {
+        next.left_trigger = scale_trigger(next.left_trigger, kTargetL2Max);
+        next.right_trigger = scale_trigger(next.right_trigger, kTargetR2Max);
+    }
+
     const uint8_t dpad = report[7] & kDpadMask;
     next.dpad_up = dpad_has_up(dpad);
     next.dpad_right = dpad_has_right(dpad);
@@ -129,6 +178,10 @@ bool dualsense_decode_usb_input_report(
     }
 
     std::memcpy(next.dualsense_report, report, kDualSenseUsbInputReportSize);
+    if (apply_besavior_scale) {
+        next.dualsense_report[4] = next.left_trigger;
+        next.dualsense_report[5] = next.right_trigger;
+    }
     next.dualsense_report_len = kDualSenseUsbInputReportSize;
 
     state = next;
