@@ -22,8 +22,8 @@ constexpr uint8_t kDpadUpLeft = 7;
 // Besavior DIY kit (BDM-020) per-controller trigger calibration
 // Only applied to "Genshin" (D0:BC:C1:E7:1A:FC); other controllers pass through untouched.
 constexpr char kTargetControllerAddress[] = "D0:BC:C1:E7:1A:FC";
-constexpr uint8_t kTargetL2Max = 245; // raised from 222 (hit 100% around ~80% pull)
-constexpr uint8_t kTargetR2Max = 181; // raised from 145 (145 / 0.80)
+constexpr uint8_t kTargetL2Max = 221; // exact measured max: 245 * 0.90 = 220.5 (~86.7%)
+constexpr uint8_t kTargetR2Max = 145; // exact measured max: 181 * 0.80 = 144.8 (~56.9%)
 
 bool mac_equals_ignore_case(char const *a, char const *b) {
     if (a == nullptr || b == nullptr) {
